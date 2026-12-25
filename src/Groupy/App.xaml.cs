@@ -24,6 +24,8 @@ public partial class App : System.Windows.Application
     private IntPtr _hotkeyHwnd;
     private bool _hotkeyRegistered;
     private bool _isExiting;
+    private IntPtr _moveSourceHwnd;
+    private WindowBounds? _moveStartBounds;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -42,6 +44,8 @@ public partial class App : System.Windows.Application
 
         _watcher = new WindowEventWatcher();
         _watcher.ForegroundChanged += OnForegroundChanged;
+        _watcher.MoveSizeStarted += OnMoveSizeStarted;
+        _watcher.MoveSizeEnded += OnMoveSizeEnded;
         _watcher.TitleChanged += OnTitleChanged;
         _watcher.WindowDestroyed += OnWindowDestroyed;
         _manager.Changed += OnManagerChanged;
@@ -207,16 +211,182 @@ public partial class App : System.Windows.Application
         return IntPtr.Zero;
     }
 
-    private void OnForegroundChanged(IntPtr hwnd) => _manager.SetActiveHandle(hwnd.ToInt64());
+    private void OnForegroundChanged(IntPtr hwnd)
+    {
+        PruneMissingWindows();
+        _manager.SetActiveHandle(hwnd.ToInt64());
+    }
 
     private void OnTitleChanged(IntPtr hwnd, string title) => _manager.UpdateTitle(hwnd.ToInt64(), title);
 
-    private void OnWindowDestroyed(IntPtr hwnd) => _manager.RemoveWindow(hwnd.ToInt64());
+    private void OnWindowDestroyed(IntPtr hwnd)
+    {
+        if (_moveSourceHwnd == hwnd)
+        {
+            _moveSourceHwnd = IntPtr.Zero;
+            _moveStartBounds = null;
+        }
+
+        _manager.RemoveWindow(hwnd.ToInt64());
+    }
+
+    private void OnMoveSizeStarted(IntPtr hwnd)
+    {
+        _moveSourceHwnd = IntPtr.Zero;
+        _moveStartBounds = null;
+        if (hwnd == IntPtr.Zero || !NativeMethods.IsWindow(hwnd) || NativeMethods.IsZoomed(hwnd))
+        {
+            // 最大化窗口的标题栏拖动是还原窗口，不视为成组手势。
+            return;
+        }
+
+        if (!ModifierKeyState.IsPressed(_settings.GroupModifier))
+        {
+            // 未按住设置的成组修饰键时不进入成组拖动流程。
+            return;
+        }
+
+        PruneMissingWindows();
+        if (WindowEnumerator.Describe(hwnd) is null)
+        {
+            return;
+        }
+
+        WindowBounds? bounds = WindowDropResolver.TryGetBounds(hwnd);
+        if (bounds is null)
+        {
+            return;
+        }
+
+        _moveSourceHwnd = hwnd;
+        _moveStartBounds = bounds;
+    }
+
+    private void OnMoveSizeEnded(IntPtr hwnd)
+    {
+        IntPtr source = _moveSourceHwnd;
+        WindowBounds? start = _moveStartBounds;
+        _moveSourceHwnd = IntPtr.Zero;
+        _moveStartBounds = null;
+        if (source == IntPtr.Zero || source != hwnd || start is null)
+        {
+            return;
+        }
+
+        WindowBounds? end = WindowDropResolver.TryGetBounds(hwnd);
+        if (end is null || !end.Value.SameSize(start.Value))
+        {
+            // 尺寸改变说明是缩放而非移动。
+            return;
+        }
+
+        if (start.Value.ApproximatelyEquals(end.Value))
+        {
+            // 取消拖动或没有实际移动。
+            return;
+        }
+
+        if (!ModifierKeyState.IsPressed(_settings.GroupModifier))
+        {
+            // 松手时已松开修饰键，视为普通移动，不成组。
+            return;
+        }
+
+        if (!WindowDropResolver.TryGetCursorPosition(out int cursorX, out int cursorY))
+        {
+            return;
+        }
+
+        WindowInfo? target = WindowDropResolver.FindDropTarget(hwnd, cursorX, cursorY);
+        if (target is null)
+        {
+            return;
+        }
+
+        WindowInfo? sourceInfo = WindowEnumerator.Describe(hwnd);
+        if (sourceInfo is null)
+        {
+            return;
+        }
+
+        GroupByTitleDrop(sourceInfo, target);
+    }
+
+    private void GroupByTitleDrop(WindowInfo source, WindowInfo target)
+    {
+        if (source.Handle == target.Handle)
+        {
+            return;
+        }
+
+        long sourceHandle = source.Handle.ToInt64();
+        long targetHandle = target.Handle.ToInt64();
+        bool sourceInGroup = _manager.Contains(sourceHandle);
+        bool targetInGroup = _manager.Contains(targetHandle);
+        if (sourceInGroup && targetInGroup)
+        {
+            ShowBar();
+            return;
+        }
+
+        int needed = (sourceInGroup ? 0 : 1) + (targetInGroup ? 0 : 1);
+        if (_manager.Tabs.Count + needed > GroupManager.MaxTabs)
+        {
+            Notify($"标签数量已达上限（{GroupManager.MaxTabs} 个），无法成组。");
+            return;
+        }
+
+        if (!targetInGroup)
+        {
+            AddResult targetResult = _manager.AddWindow(target.ToEntry());
+            if (targetResult != AddResult.Added)
+            {
+                NotifyDropFailure(targetResult);
+                return;
+            }
+        }
+
+        if (!sourceInGroup)
+        {
+            AddResult sourceResult = _manager.AddWindow(source.ToEntry());
+            if (sourceResult != AddResult.Added)
+            {
+                if (!targetInGroup)
+                {
+                    _manager.RemoveWindow(targetHandle);
+                }
+
+                NotifyDropFailure(sourceResult);
+                return;
+            }
+        }
+
+        _manager.SetActiveHandle(sourceHandle);
+        ShowBar();
+    }
+
+    private void NotifyDropFailure(AddResult result)
+    {
+        if (result == AddResult.LimitReached)
+        {
+            Notify($"标签数量已达上限（{GroupManager.MaxTabs} 个），无法成组。");
+        }
+        else if (result == AddResult.Invalid)
+        {
+            Notify("无法将该窗口加入组。");
+        }
+    }
+
+    private void PruneMissingWindows()
+    {
+        _manager.RemoveMissingWindows(handle => handle != 0 && NativeMethods.IsWindow(new IntPtr(handle)));
+    }
 
     private void OnManagerChanged(object? sender, EventArgs e) => SaveConfig();
 
     private void AddForegroundWindow()
     {
+        PruneMissingWindows();
         IntPtr hwnd = NativeMethods.GetForegroundWindow();
         if (hwnd == IntPtr.Zero)
         {
@@ -265,6 +435,7 @@ public partial class App : System.Windows.Application
             return;
         }
 
+        PruneMissingWindows();
         var picker = new WindowPickerWindow(_manager.Tabs.Select(t => t.Handle));
         bool? accepted = picker.ShowDialog();
         if (accepted != true || picker.SelectedWindow is null)

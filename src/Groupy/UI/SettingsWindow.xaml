@@ -31,6 +31,12 @@
             <Setter Property="FontSize" Value="13"/>
             <Setter Property="VerticalContentAlignment" Value="Center"/>
         </Style>
+        <Style x:Key="RadioStyle" TargetType="RadioButton">
+            <Setter Property="Foreground" Value="#FFE4E4EC"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="Margin" Value="0,0,18,0"/>
+        </Style>
         <Style x:Key="SecondaryButton" TargetType="Button">
             <Setter Property="Background" Value="#FF2A2A36"/>
             <Setter Property="Foreground" Value="#FFE4E4EC"/>
@@ -129,6 +135,36 @@
 
                     <CheckBox x:Name="TopmostCheck" Content="标签条始终置顶（显示在其他窗口之上）"
                               Style="{StaticResource CheckStyle}" Margin="0,14,0,0" Click="Option_Click"/>
+                </StackPanel>
+            </Border>
+
+            <!-- 拖动成组 -->
+            <TextBlock Text="拖动成组" Foreground="#FF8A8A9E" FontSize="12" FontWeight="SemiBold" Margin="0,16,0,8"/>
+            <Border Background="#FF25252F" BorderBrush="#FF343442" BorderThickness="1" CornerRadius="6" Padding="14,12">
+                <StackPanel>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="130"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="成组按键" Style="{StaticResource LabelStyle}"/>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                            <RadioButton x:Name="ModifierCtrlRadio" Content="Ctrl"
+                                         GroupName="GroupModifier"
+                                         Style="{StaticResource RadioStyle}"
+                                         Click="Option_Click"/>
+                            <RadioButton x:Name="ModifierAltRadio" Content="Alt"
+                                         GroupName="GroupModifier"
+                                         Style="{StaticResource RadioStyle}"
+                                         Click="Option_Click"/>
+                            <RadioButton x:Name="ModifierShiftRadio" Content="Shift"
+                                         GroupName="GroupModifier"
+                                         Style="{StaticResource RadioStyle}"
+                                         Click="Option_Click"/>
+                        </StackPanel>
+                    </Grid>
+                    <TextBlock Text="拖动窗口标题栏时按住该键，且松开鼠标时仍按住才会与目标窗口成组"
+                               Style="{StaticResource HintStyle}" Margin="0,8,0,0"/>
                 </StackPanel>
             </Border>
 

@@ -12,6 +12,10 @@ public sealed class WindowEventWatcher : IDisposable
 
     public event Action<IntPtr>? ForegroundChanged;
 
+    public event Action<IntPtr>? MoveSizeStarted;
+
+    public event Action<IntPtr>? MoveSizeEnded;
+
     public event Action<IntPtr, string>? TitleChanged;
 
     public event Action<IntPtr>? WindowDestroyed;
@@ -20,6 +24,7 @@ public sealed class WindowEventWatcher : IDisposable
     {
         _callback = OnWinEvent;
         Hook(NativeMethods.EVENT_SYSTEM_FOREGROUND, NativeMethods.EVENT_SYSTEM_FOREGROUND);
+        Hook(NativeMethods.EVENT_SYSTEM_MOVESIZESTART, NativeMethods.EVENT_SYSTEM_MOVESIZEEND);
         Hook(NativeMethods.EVENT_OBJECT_NAMECHANGE, NativeMethods.EVENT_OBJECT_NAMECHANGE);
         Hook(NativeMethods.EVENT_OBJECT_DESTROY, NativeMethods.EVENT_OBJECT_DESTROY);
     }
@@ -57,6 +62,18 @@ public sealed class WindowEventWatcher : IDisposable
         if (eventType == NativeMethods.EVENT_SYSTEM_FOREGROUND)
         {
             ForegroundChanged?.Invoke(hwnd);
+            return;
+        }
+
+        if (eventType == NativeMethods.EVENT_SYSTEM_MOVESIZESTART)
+        {
+            MoveSizeStarted?.Invoke(hwnd);
+            return;
+        }
+
+        if (eventType == NativeMethods.EVENT_SYSTEM_MOVESIZEEND)
+        {
+            MoveSizeEnded?.Invoke(hwnd);
             return;
         }
 

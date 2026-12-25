@@ -38,6 +38,9 @@ public sealed class AppConfig
     [JsonPropertyName("show_bar_on_startup")]
     public bool ShowBarOnStartup { get; set; } = true;
 
+    [JsonPropertyName("group_modifier")]
+    public string GroupModifier { get; set; } = AppSettings.DefaultGroupModifier;
+
     public AppSettings GetSettings() => AppSettings.Normalized(new AppSettings
     {
         BarWidth = BarWidth,
@@ -45,6 +48,7 @@ public sealed class AppConfig
         Opacity = Opacity,
         TabMaxWidth = TabMaxWidth,
         ShowBarOnStartup = ShowBarOnStartup,
+        GroupModifier = GroupModifier,
     });
 
     public void ApplySettings(AppSettings settings)
@@ -55,5 +59,6 @@ public sealed class AppConfig
         Opacity = normalized.Opacity;
         TabMaxWidth = normalized.TabMaxWidth;
         ShowBarOnStartup = normalized.ShowBarOnStartup;
+        GroupModifier = normalized.GroupModifier;
     }
 }

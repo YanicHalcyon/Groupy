@@ -101,6 +101,61 @@ public sealed class GroupManager
 
     public bool Contains(long handle) => _activeGroup.Windows.Any(w => w.Handle == handle);
 
+    /// <summary>把标签移动到新的最终索引（0 到 Count-1），越界时夹到有效范围。</summary>
+    public bool ReorderWindow(long handle, int newIndex)
+    {
+        int oldIndex = _activeGroup.Windows.FindIndex(w => w.Handle == handle);
+        if (oldIndex < 0)
+        {
+            return false;
+        }
+
+        int targetIndex = Math.Clamp(newIndex, 0, _activeGroup.Windows.Count - 1);
+        if (targetIndex == oldIndex)
+        {
+            return false;
+        }
+
+        WindowEntry entry = _activeGroup.Windows[oldIndex];
+        _activeGroup.Windows.RemoveAt(oldIndex);
+        _activeGroup.Windows.Insert(targetIndex, entry);
+        OnChanged();
+        return true;
+    }
+
+    /// <summary>移除已销毁/已失效的窗口句柄；没有变化时不触发 Changed。</summary>
+    public int RemoveMissingWindows(Func<long, bool> isAlive)
+    {
+        ArgumentNullException.ThrowIfNull(isAlive);
+        int removed = 0;
+        bool activeRemoved = false;
+        for (int i = _activeGroup.Windows.Count - 1; i >= 0; i--)
+        {
+            long handle = _activeGroup.Windows[i].Handle;
+            if (!isAlive(handle))
+            {
+                _activeGroup.Windows.RemoveAt(i);
+                removed++;
+                if (ActiveHandle == handle)
+                {
+                    activeRemoved = true;
+                }
+            }
+        }
+
+        if (activeRemoved)
+        {
+            ActiveHandle = 0;
+        }
+
+        if (removed > 0)
+        {
+            OnChanged();
+        }
+
+        return removed;
+    }
+
     public bool UpdateTitle(long handle, string title)
     {
         if (string.IsNullOrWhiteSpace(title))

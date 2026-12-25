@@ -8,7 +8,11 @@
         AllowsTransparency="True"
         Background="#FF1E1E26"
         WindowStartupLocation="Manual"
-        UseLayoutRounding="True" SnapsToDevicePixels="True">
+        UseLayoutRounding="True" SnapsToDevicePixels="True"
+        PreviewMouseMove="Window_PreviewMouseMove"
+        PreviewMouseLeftButtonUp="Window_PreviewMouseLeftButtonUp"
+        PreviewKeyDown="Window_PreviewKeyDown"
+        LostMouseCapture="Window_LostMouseCapture">
     <Window.Resources>
         <Style x:Key="BarButtonStyle" TargetType="Button">
             <Setter Property="Foreground" Value="#FFE4E4EC"/>
@@ -61,7 +65,7 @@
                               VerticalScrollBarVisibility="Disabled"
                               VerticalAlignment="Center"
                               PreviewMouseWheel="Tabs_PreviewMouseWheel">
-                    <ItemsControl ItemsSource="{Binding Tabs}">
+                    <ItemsControl x:Name="TabsControl" ItemsSource="{Binding Tabs}">
                         <ItemsControl.ItemsPanel>
                             <ItemsPanelTemplate>
                                 <StackPanel Orientation="Horizontal"/>
@@ -117,6 +121,22 @@
                            Foreground="#FF8A8A9E" FontSize="12"
                            VerticalAlignment="Center" HorizontalAlignment="Center"
                            IsHitTestVisible="False"/>
+                <Canvas x:Name="DropOverlay" Grid.Column="1"
+                        IsHitTestVisible="False" Panel.ZIndex="6">
+                    <Border x:Name="DropIndicator"
+                            Width="2" Height="28"
+                            Background="#FF60A5FA" CornerRadius="1"
+                            Canvas.Top="6"
+                            Visibility="Collapsed"/>
+                </Canvas>
+                <Border x:Name="DetachHint" Grid.Column="1"
+                        Background="#F21E1E26" BorderBrush="#FFF87171" BorderThickness="1"
+                        CornerRadius="5" Padding="10,3"
+                        HorizontalAlignment="Center" VerticalAlignment="Center"
+                        Panel.ZIndex="7" IsHitTestVisible="False"
+                        Visibility="Collapsed">
+                    <TextBlock Text="松开以移出组" Foreground="#FFFCA5A5" FontSize="12"/>
+                </Border>
             </Grid>
 
             <Button Grid.Column="2" x:Name="AddButton"

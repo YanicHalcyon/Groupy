@@ -17,6 +17,15 @@ public sealed class AppSettings
     public const double MaxTabMaxWidth = 320;
     public const double DefaultTabMaxWidth = 180;
 
+    public const string DefaultGroupModifier = "ctrl";
+
+    private static readonly HashSet<string> AllowedGroupModifiers = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "ctrl",
+        "alt",
+        "shift",
+    };
+
     public double BarWidth { get; set; } = DefaultBarWidth;
 
     public bool Topmost { get; set; } = true;
@@ -27,6 +36,9 @@ public sealed class AppSettings
 
     public bool ShowBarOnStartup { get; set; } = true;
 
+    /// <summary>拖动标题栏成组时必须按住的修饰键：ctrl / alt / shift。</summary>
+    public string GroupModifier { get; set; } = DefaultGroupModifier;
+
     public AppSettings Clone() => new()
     {
         BarWidth = BarWidth,
@@ -34,6 +46,7 @@ public sealed class AppSettings
         Opacity = Opacity,
         TabMaxWidth = TabMaxWidth,
         ShowBarOnStartup = ShowBarOnStartup,
+        GroupModifier = GroupModifier,
     };
 
     public void Normalize()
@@ -41,6 +54,13 @@ public sealed class AppSettings
         BarWidth = NormalizeRange(BarWidth, MinBarWidth, MaxBarWidth, DefaultBarWidth);
         Opacity = NormalizeRange(Opacity, MinOpacity, MaxOpacity, DefaultOpacity);
         TabMaxWidth = NormalizeRange(TabMaxWidth, MinTabMaxWidth, MaxTabMaxWidth, DefaultTabMaxWidth);
+        GroupModifier = NormalizeGroupModifier(GroupModifier);
+    }
+
+    public static string NormalizeGroupModifier(string? value)
+    {
+        string candidate = (value ?? string.Empty).Trim();
+        return AllowedGroupModifiers.Contains(candidate) ? candidate.ToLowerInvariant() : DefaultGroupModifier;
     }
 
     public static AppSettings Normalized(AppSettings? settings)

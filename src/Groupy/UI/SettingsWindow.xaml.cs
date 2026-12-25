@@ -25,6 +25,10 @@ public partial class SettingsWindow : Window
         TabMaxWidthSlider.Value = settings.TabMaxWidth;
         TopmostCheck.IsChecked = settings.Topmost;
         ShowOnStartupCheck.IsChecked = settings.ShowBarOnStartup;
+        string modifier = AppSettings.NormalizeGroupModifier(settings.GroupModifier);
+        ModifierCtrlRadio.IsChecked = modifier == "ctrl";
+        ModifierAltRadio.IsChecked = modifier == "alt";
+        ModifierShiftRadio.IsChecked = modifier == "shift";
         UpdateValueLabels();
     }
 
@@ -49,6 +53,9 @@ public partial class SettingsWindow : Window
             Opacity = Math.Round(OpacitySlider.Value) / 100.0,
             TabMaxWidth = Math.Round(TabMaxWidthSlider.Value),
             ShowBarOnStartup = ShowOnStartupCheck.IsChecked == true,
+            GroupModifier = ModifierAltRadio.IsChecked == true
+                ? "alt"
+                : ModifierShiftRadio.IsChecked == true ? "shift" : "ctrl",
         };
         settings.Normalize();
         return settings;
