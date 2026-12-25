@@ -1,4 +1,3 @@
-using System.IO;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Interop;
@@ -17,6 +16,7 @@ public partial class App : System.Windows.Application
     private const int HotkeyId = 0x4759;
 
     private readonly ConfigStore _store = new();
+    private AppSettings _settings = new();
     private GroupManager _manager = null!;
     private WindowEventWatcher? _watcher;
     private TabBarWindow? _bar;
@@ -30,6 +30,7 @@ public partial class App : System.Windows.Application
         base.OnStartup(e);
 
         AppConfig config = _store.Load();
+        _settings = config.GetSettings();
         _manager = new GroupManager(config);
 
         if (_manager.Tabs.Count > 0)
@@ -47,8 +48,17 @@ public partial class App : System.Windows.Application
 
         _bar = new TabBarWindow(_manager);
         _bar.AddRequested += ShowPicker;
+        ApplySettingsToBar(_bar, _settings);
         PositionBar(_bar, config.BarLeft, config.BarTop);
-        _bar.Show();
+        if (_settings.ShowBarOnStartup)
+        {
+            _bar.Show();
+        }
+        else
+        {
+            // 启动时不显示标签条也先创建 HWND，保证全局热键和托盘菜单仍然可用。
+            _ = new WindowInteropHelper(_bar).EnsureHandle();
+        }
 
         SetupTray();
         RegisterHotkey();
@@ -96,6 +106,32 @@ public partial class App : System.Windows.Application
         bar.Top = workArea.Top + 8;
     }
 
+    private static void ApplySettingsToBar(TabBarWindow bar, AppSettings settings)
+    {
+        AppSettings normalized = AppSettings.Normalized(settings);
+        double virtualMax = Math.Max(AppSettings.MinBarWidth, SystemParameters.VirtualScreenWidth - 16);
+        double effectiveWidth = Math.Min(normalized.BarWidth, Math.Min(AppSettings.MaxBarWidth, virtualMax));
+        bar.Width = Math.Max(AppSettings.MinBarWidth, effectiveWidth);
+        bar.Topmost = normalized.Topmost;
+        bar.Opacity = normalized.Opacity;
+        bar.TabMaxWidth = normalized.TabMaxWidth;
+    }
+
+    private static void ClampBarToScreen(TabBarWindow bar)
+    {
+        if (!double.IsFinite(bar.Left) || !double.IsFinite(bar.Top))
+        {
+            return;
+        }
+
+        double minLeft = SystemParameters.VirtualScreenLeft;
+        double maxLeft = minLeft + Math.Max(0, SystemParameters.VirtualScreenWidth - bar.Width);
+        double minTop = SystemParameters.VirtualScreenTop;
+        double maxTop = minTop + Math.Max(0, SystemParameters.VirtualScreenHeight - 80);
+        bar.Left = Math.Clamp(bar.Left, minLeft, maxLeft);
+        bar.Top = Math.Clamp(bar.Top, minTop, maxTop);
+    }
+
     private void SetupTray()
     {
         _tray = new Forms.NotifyIcon
@@ -115,6 +151,9 @@ public partial class App : System.Windows.Application
         var toggle = new Forms.ToolStripMenuItem("显示/隐藏标签条");
         toggle.Click += (_, _) => Dispatcher.BeginInvoke(new Action(ToggleBar));
 
+        var settings = new Forms.ToolStripMenuItem("设置...");
+        settings.Click += (_, _) => Dispatcher.BeginInvoke(new Action(ShowSettings));
+
         var exit = new Forms.ToolStripMenuItem("退出 Groupy");
         exit.Click += (_, _) => Dispatcher.BeginInvoke(new Action(ExitApp));
 
@@ -123,6 +162,8 @@ public partial class App : System.Windows.Application
             addForeground,
             addFromList,
             toggle,
+            new Forms.ToolStripSeparator(),
+            settings,
             new Forms.ToolStripSeparator(),
             exit,
         });
@@ -139,7 +180,7 @@ public partial class App : System.Windows.Application
         }
 
         var helper = new WindowInteropHelper(_bar);
-        _hotkeyHwnd = helper.Handle;
+        _hotkeyHwnd = helper.EnsureHandle();
         HwndSource? source = HwndSource.FromHwnd(_hotkeyHwnd);
         source?.AddHook(WndProc);
 
@@ -271,6 +312,60 @@ public partial class App : System.Windows.Application
         }
     }
 
+    private void ShowSettings()
+    {
+        if (_bar is null)
+        {
+            return;
+        }
+
+        var dialog = new SettingsWindow(_settings.Clone(), SaveSettingsFromDialog, ResetBarPosition);
+        dialog.ShowDialog();
+    }
+
+    private bool SaveSettingsFromDialog(AppSettings candidate)
+    {
+        AppSettings normalized = AppSettings.Normalized(candidate);
+        if (_bar is null)
+        {
+            return false;
+        }
+
+        AppSettings previousSettings = _settings;
+        double previousLeft = _bar.Left;
+        double previousTop = _bar.Top;
+
+        _settings = normalized;
+        ApplySettingsToBar(_bar, _settings);
+        ClampBarToScreen(_bar);
+
+        if (!TryWriteConfig(_settings, out string? error))
+        {
+            _settings = previousSettings;
+            ApplySettingsToBar(_bar, _settings);
+            _bar.Left = previousLeft;
+            _bar.Top = previousTop;
+            ShowSaveError(error);
+            return false;
+        }
+
+        return true;
+    }
+
+    private void ResetBarPosition()
+    {
+        if (_bar is null)
+        {
+            return;
+        }
+
+        PositionBar(_bar, null, null);
+        if (!TryWriteConfig(_settings, out string? error))
+        {
+            ShowSaveError(error);
+        }
+    }
+
     private void ExitApp()
     {
         if (_isExiting)
@@ -291,9 +386,19 @@ public partial class App : System.Windows.Application
 
     private void SaveConfig()
     {
+        if (!TryWriteConfig(_settings, out string? error))
+        {
+            System.Diagnostics.Debug.WriteLine($"保存配置失败: {error}");
+        }
+    }
+
+    private bool TryWriteConfig(AppSettings settings, out string? error)
+    {
+        error = null;
         try
         {
             AppConfig snapshot = _manager.ToConfig();
+            snapshot.ApplySettings(settings);
             if (_bar is not null)
             {
                 snapshot.BarLeft = _bar.Left;
@@ -301,11 +406,22 @@ public partial class App : System.Windows.Application
             }
 
             _store.Save(snapshot);
+            return true;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
+        catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"保存配置失败: {ex}");
+            error = ex.Message;
+            return false;
         }
+    }
+
+    private void ShowSaveError(string? error)
+    {
+        System.Windows.MessageBox.Show(
+            $"无法保存配置文件：\n{_store.FilePath}\n\n{error}",
+            "Groupy 设置",
+            MessageBoxButton.OK,
+            MessageBoxImage.Error);
     }
 
     private void Notify(string message)

@@ -7,12 +7,16 @@ namespace Groupy.Models;
 /// </summary>
 public sealed class WindowEntry
 {
+    [JsonPropertyName("process_name")]
     public string ProcessName { get; set; } = string.Empty;
 
+    [JsonPropertyName("executable_path")]
     public string ExecutablePath { get; set; } = string.Empty;
 
+    [JsonPropertyName("title")]
     public string Title { get; set; } = string.Empty;
 
+    [JsonPropertyName("class_name")]
     public string ClassName { get; set; } = string.Empty;
 
     [JsonIgnore]

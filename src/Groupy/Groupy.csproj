@@ -15,4 +15,7 @@
     <Product>Groupy</Product>
     <Description>把任意普通权限的顶层窗口归组到标签条中的 Windows 桌面工具</Description>
   </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Tomlyn" Version="2.11.6" />
+  </ItemGroup>
 </Project>

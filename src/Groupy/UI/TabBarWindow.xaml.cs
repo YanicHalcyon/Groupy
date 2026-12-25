@@ -11,6 +11,12 @@ namespace Groupy.UI;
 
 public partial class TabBarWindow : Window
 {
+    public static readonly DependencyProperty TabMaxWidthProperty = DependencyProperty.Register(
+        nameof(TabMaxWidth),
+        typeof(double),
+        typeof(TabBarWindow),
+        new PropertyMetadata(AppSettings.DefaultTabMaxWidth));
+
     private readonly GroupManager _manager;
     private bool _allowClose;
 
@@ -25,6 +31,12 @@ public partial class TabBarWindow : Window
     }
 
     public ObservableCollection<TabItemViewModel> Tabs { get; } = new();
+
+    public double TabMaxWidth
+    {
+        get => (double)GetValue(TabMaxWidthProperty);
+        set => SetValue(TabMaxWidthProperty, value);
+    }
 
     public event Action? AddRequested;
 

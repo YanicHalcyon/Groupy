@@ -85,18 +85,61 @@ void SafeDelete(string dir)
     }
 }
 
-Run("ConfigStore: 保存后读取字段一致且不写入运行时 Handle", () =>
+Run("AppSettings: 默认值与范围归一化", () =>
+{
+    var defaults = new AppSettings();
+    Check(defaults.BarWidth == 720, "默认标签条宽度应为 720");
+    Check(defaults.Topmost, "默认应置顶");
+    Check(defaults.Opacity == 1.0, "默认不透明度应为 1.0");
+    Check(defaults.TabMaxWidth == 180, "默认标签最大宽度应为 180");
+    Check(defaults.ShowBarOnStartup, "默认启动时应显示标签条");
+
+    var clamped = new AppSettings { BarWidth = 5000, Opacity = 0.1, TabMaxWidth = 10 };
+    clamped.Normalize();
+    Check(clamped.BarWidth == 1920, "过大的宽度应限制到 1920");
+    Check(clamped.Opacity == 0.5, "过小的不透明度应限制到 0.5");
+    Check(clamped.TabMaxWidth == 80, "过小的标签最大宽度应限制到 80");
+
+    var invalid = new AppSettings
+    {
+        BarWidth = double.NaN,
+        Opacity = double.PositiveInfinity,
+        TabMaxWidth = 0,
+    };
+    invalid.Normalize();
+    Check(invalid.BarWidth == 720 && invalid.Opacity == 1.0 && invalid.TabMaxWidth == 180, "非法数值应回退默认值");
+});
+
+Run("ConfigStore: 默认路径为 exe 同目录 config.toml，旧路径仅用于迁移", () =>
+{
+    string expected = Path.Combine(AppContext.BaseDirectory, "config.toml");
+    var store = new ConfigStore();
+    Check(store.FilePath == expected, $"默认配置路径应为 {expected}，实际 {store.FilePath}");
+    string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+    Check(!store.FilePath.StartsWith(appData, StringComparison.OrdinalIgnoreCase), "默认配置不应位于用户 AppData 目录");
+    Check(
+        store.LegacyJsonPath.EndsWith(Path.Combine("Groupy", "config.json"), StringComparison.OrdinalIgnoreCase),
+        "旧配置路径应指向 AppData\\Groupy\\config.json");
+});
+
+Run("ConfigStore: TOML 保存后读取字段一致且不写入运行时 Handle", () =>
 {
     string root = NewTempDir();
     try
     {
-        string path = Path.Combine(root, "nested", "config.json");
-        var store = new ConfigStore(path);
+        string path = Path.Combine(root, "app", "config.toml");
+        string legacyPath = Path.Combine(root, "missing-legacy.json");
+        var store = new ConfigStore(path, legacyPath);
         var config = new AppConfig
         {
             ActiveGroupId = "g1",
             BarLeft = 123.5,
             BarTop = 8,
+            BarWidth = 960,
+            Topmost = false,
+            Opacity = 0.8,
+            TabMaxWidth = 220,
+            ShowBarOnStartup = false,
             Groups =
             {
                 new TabGroup
@@ -109,13 +152,20 @@ Run("ConfigStore: 保存后读取字段一致且不写入运行时 Handle", () =
         };
 
         store.Save(config);
-        string json = File.ReadAllText(path);
-        Check(!json.Contains("\"Handle\"", StringComparison.Ordinal), "JSON 不应包含 Handle 字段");
-        Check(!json.Contains("\"ProcessId\"", StringComparison.Ordinal), "JSON 不应包含 ProcessId 字段");
+        string toml = File.ReadAllText(path);
+        Check(toml.Contains("[[groups]]", StringComparison.Ordinal), "TOML 应包含 [[groups]] 表数组");
+        Check(toml.Contains("[[groups.windows]]", StringComparison.Ordinal), "TOML 应包含 [[groups.windows]] 嵌套表数组");
+        Check(!toml.Contains("Handle", StringComparison.Ordinal), "TOML 不应包含 Handle 字段");
+        Check(!toml.Contains("ProcessId", StringComparison.Ordinal), "TOML 不应包含 ProcessId 字段");
 
-        AppConfig loaded = new ConfigStore(path).Load();
+        AppConfig loaded = new ConfigStore(path, legacyPath).Load();
         Check(loaded.ActiveGroupId == "g1", "ActiveGroupId 丢失");
         Check(loaded.BarLeft == 123.5 && loaded.BarTop == 8, "标签条位置丢失");
+        Check(loaded.BarWidth == 960, "标签条宽度丢失");
+        Check(!loaded.Topmost, "置顶开关丢失");
+        Check(loaded.Opacity == 0.8, "不透明度丢失");
+        Check(loaded.TabMaxWidth == 220, "标签最大宽度丢失");
+        Check(!loaded.ShowBarOnStartup, "启动时显示标签条开关丢失");
         Check(loaded.Groups.Count == 1 && loaded.Groups[0].Windows.Count == 1, "组或窗口数量不一致");
         WindowEntry loadedEntry = loaded.Groups[0].Windows[0];
         Check(loadedEntry.Handle == 0 && loadedEntry.ProcessId == 0, "运行时字段不应被恢复");
@@ -129,30 +179,104 @@ Run("ConfigStore: 保存后读取字段一致且不写入运行时 Handle", () =
     }
 });
 
-Run("ConfigStore: 缺失、空文件、损坏 JSON、null 集合都能安全回退", () =>
+Run("ConfigStore: 缺失、空文件、损坏 TOML 与非法值安全回退或归一化", () =>
 {
     string root = NewTempDir();
     try
     {
-        string path = Path.Combine(root, "config.json");
-        var store = new ConfigStore(path);
+        string path = Path.Combine(root, "config.toml");
+        string legacyPath = Path.Combine(root, "no-legacy.json");
+        var store = new ConfigStore(path, legacyPath);
 
-        AppConfig missing = store.Load();
-        Check(missing.Groups is not null && missing.Groups.Count == 0, "缺失文件应返回空配置");
+        void CheckDefaults(AppConfig config, string context)
+        {
+            Check(config.Groups is not null && config.Groups.Count == 0, $"{context}: Groups 应为空");
+            Check(config.BarWidth == 720 && config.Topmost && config.Opacity == 1.0, $"{context}: 外观设置应回退默认值");
+            Check(config.TabMaxWidth == 180 && config.ShowBarOnStartup, $"{context}: 其余设置应回退默认值");
+        }
+
+        CheckDefaults(store.Load(), "缺失文件");
 
         File.WriteAllText(path, string.Empty);
-        Check(store.Load().Groups.Count == 0, "空文件应返回空配置");
+        CheckDefaults(store.Load(), "空文件");
 
-        File.WriteAllText(path, "{ not valid json !!");
-        AppConfig corrupt = store.Load();
-        Check(corrupt.Groups is not null && corrupt.Groups.Count == 0, "损坏 JSON 应回退为空配置");
+        File.WriteAllText(path, "this is not = [valid toml");
+        CheckDefaults(store.Load(), "损坏 TOML");
 
-        File.WriteAllText(path, "{\"Groups\":null}");
-        Check(store.Load().Groups is not null, "Groups:null 应归一化为空列表");
+        File.WriteAllText(path, "bar_width = \"oops\"\nopacity = true\n");
+        CheckDefaults(store.Load(), "字段类型非法");
 
-        File.WriteAllText(path, "{\"ActiveGroupId\":\"g\",\"Groups\":[{\"Id\":\"g\",\"Name\":\"n\",\"Windows\":null}]}");
+        File.WriteAllText(path, "bar_width = 50\nopacity = 2.0\ntab_max_width = 5\n");
+        AppConfig clamped = store.Load();
+        Check(clamped.BarWidth == 360, "过小宽度应夹到 360");
+        Check(clamped.Opacity == 1.0, "过大不透明度应夹到 1.0");
+        Check(clamped.TabMaxWidth == 80, "过小标签最大宽度应夹到 80");
+
+        File.WriteAllText(path, "bar_width = -10\nopacity = 0\ntab_max_width = 9999\n");
         AppConfig normalized = store.Load();
-        Check(normalized.Groups.Count == 1 && normalized.Groups[0].Windows is not null, "Windows:null 应归一化为空列表");
+        Check(normalized.BarWidth == 720, "非正宽度应回退默认 720");
+        Check(normalized.Opacity == 1.0, "零不透明度应回退默认 1.0");
+        Check(normalized.TabMaxWidth == 320, "过大标签最大宽度应夹到 320");
+    }
+    finally
+    {
+        SafeDelete(root);
+    }
+});
+
+Run("ConfigStore: 旧 config.json 仅在 config.toml 缺失时一次性导入", () =>
+{
+    string root = NewTempDir();
+    try
+    {
+        string path = Path.Combine(root, "app", "config.toml");
+        string legacyPath = Path.Combine(root, "legacy", "config.json");
+        Directory.CreateDirectory(Path.GetDirectoryName(legacyPath)!);
+        string legacyJson = """
+        {
+          "Version": 1,
+          "ActiveGroupId": "legacy-group",
+          "BarLeft": 111,
+          "BarTop": 22,
+          "Groups": [
+            {
+              "Id": "legacy-group",
+              "Name": "旧组",
+              "Windows": [
+                {
+                  "ProcessName": "notepad",
+                  "ExecutablePath": "C:\\Windows\\System32\\notepad.exe",
+                  "Title": "旧标题 - 记事本",
+                  "ClassName": "Notepad"
+                }
+              ]
+            }
+          ]
+        }
+        """;
+        File.WriteAllText(legacyPath, legacyJson);
+
+        var store = new ConfigStore(path, legacyPath);
+        AppConfig migrated = store.Load();
+        Check(File.Exists(path), "迁移后应生成 config.toml");
+        Check(File.Exists(legacyPath), "旧 config.json 应保留不删");
+        Check(migrated.ActiveGroupId == "legacy-group", "迁移后 ActiveGroupId 不一致");
+        Check(migrated.BarLeft == 111 && migrated.BarTop == 22, "迁移后标签条位置不一致");
+        Check(migrated.BarWidth == 720 && migrated.Topmost && migrated.Opacity == 1.0, "旧配置应补全默认设置");
+        Check(migrated.Groups.Count == 1 && migrated.Groups[0].Windows.Count == 1, "迁移后组或窗口丢失");
+        Check(migrated.Groups[0].Windows[0].Title == "旧标题 - 记事本", "迁移后窗口标题不一致");
+        Check(migrated.Groups[0].Windows[0].Handle == 0, "迁移后不应对应运行时句柄");
+
+        migrated.ApplySettings(new AppSettings { BarWidth = 1000 });
+        store.Save(migrated);
+        File.WriteAllText(legacyPath, legacyJson.Replace("legacy-group", "changed-legacy").Replace("111", "999"));
+        AppConfig second = new ConfigStore(path, legacyPath).Load();
+        Check(second.ActiveGroupId == "legacy-group" && second.BarWidth == 1000, "已有 config.toml 时不应再次读取旧 JSON");
+
+        File.Delete(path);
+        File.WriteAllText(legacyPath, "{ broken legacy json");
+        AppConfig fallback = new ConfigStore(path, legacyPath).Load();
+        Check(fallback.Groups.Count == 0 && !File.Exists(path), "损坏的旧 JSON 应回退空配置且不生成 config.toml");
     }
     finally
     {

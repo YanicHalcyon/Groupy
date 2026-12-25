@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Groupy.Models;
 
 /// <summary>
@@ -5,10 +7,13 @@ namespace Groupy.Models;
 /// </summary>
 public sealed class TabGroup
 {
+    [JsonPropertyName("id")]
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
 
+    [JsonPropertyName("name")]
     public string Name { get; set; } = "默认组";
 
+    [JsonPropertyName("windows")]
     public List<WindowEntry> Windows { get; set; } = new();
 
     public TabGroup Snapshot() => new()

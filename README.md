@@ -16,7 +16,15 @@
 - 标签实时显示窗口标题，标题变化自动刷新
 - 从组移除：标签上的 `✕` 或右键菜单“移出组（不关闭窗口）”；目标窗口被销毁时标签自动清理
 - 关闭标签条只隐藏到托盘，不关闭组内任何窗口；托盘菜单可重新显示或退出
-- 组配置保存到 `%APPDATA%\Groupy\config.json`，下次启动自动匹配并恢复仍存活的窗口
+- 托盘右键“设置...”打开设置页，可调整：
+  - 标签条宽度（360–1920 DIP）
+  - 标签条不透明度（50%–100%）
+  - 标签最大宽度（80–320 DIP）
+  - 标签条始终置顶
+  - 启动时显示标签条
+  - 重置标签条位置到主屏幕顶部居中
+- 全部配置保存到 `Groupy.exe` 同目录的 `config.toml`，下次启动自动匹配并恢复仍存活的窗口
+- 首次启动且 `config.toml` 不存在时，会只读导入旧的 `%APPDATA%\Groupy\config.json` 并写入 `config.toml`；旧文件保留不删，之后不再写入用户目录
 
 ## 环境要求
 
@@ -26,7 +34,7 @@
 ## 构建、运行、测试
 
 ```powershell
-# 构建（无任何 NuGet 依赖，可离线构建）
+# 构建（首次需要能访问 NuGet 还原 Tomlyn 2.11.6；还原后可离线构建）
 & 'C:\Program Files\dotnet\dotnet.exe' build .\Groupy.sln -c Release
 
 # 运行
@@ -41,7 +49,36 @@
 1. 启动 `Groupy.exe` 后，屏幕上方会出现标签条，托盘出现托盘图标。
 2. 切到想分组的窗口，按 `Ctrl+Alt+G`；或点击标签条上的 `+` 从列表选择窗口。
 3. 点击标签切换到对应窗口；点击 `✕` 把窗口移出组（不会关闭窗口）。
-4. 退出：右键托盘图标 → “退出 Groupy”。
+4. 调整外观和行为：右键托盘图标 → “设置...”，修改后点击“保存”立即生效。
+5. 退出：右键托盘图标 → “退出 Groupy”。
+
+## 配置文件
+
+所有持久化数据保存在 `Groupy.exe` 同目录的 `config.toml`，包括窗口分组、标签条位置、外观和启动设置，例如：
+
+```toml
+version = 1
+active_group_id = "g1"
+bar_left = 600.0
+bar_top = 8.0
+bar_width = 720.0
+topmost = true
+opacity = 1.0
+tab_max_width = 180.0
+show_bar_on_startup = true
+
+[[groups]]
+id = "g1"
+name = "默认组"
+
+[[groups.windows]]
+process_name = "notepad"
+executable_path = "C:\\Windows\\System32\\notepad.exe"
+title = "无标题 - 记事本"
+class_name = "Notepad"
+```
+
+如果 exe 所在目录没有写权限（例如放在 `Program Files` 下），保存时会提示错误；建议把程序放在用户可写目录。旧版本的 `%APPDATA%\Groupy\config.json` 只会被读取一次用于迁移，不会删除也不会继续写入。
 
 ## 已知限制（M1 范围）
 
@@ -49,7 +86,7 @@
 - 标签条是独立置顶浮条，不是融合进目标窗口标题栏的原生标签
 - 初版只维护一个活动组，不支持多组
 - 重启恢复只匹配仍在运行的窗口，不会自动启动缺失的程序
-- 没有窗口缩略图预览、自动归组规则、标签拖拽排序/拖出拆分、设置界面、开机自启和安装包（属于 M2/M3）
+- 没有窗口缩略图预览、自动归组规则、标签拖拽排序/拖出拆分、开机自启和安装包（属于 M2/M3）
 
 ## 目录结构
 
@@ -57,11 +94,11 @@
 Groupy.sln
 src/Groupy/
   App.xaml(.cs)              应用入口、托盘、热键、事件路由、配置保存
-  Models/                    WindowEntry / TabGroup / AppConfig
+  Models/                    WindowEntry / TabGroup / AppConfig / AppSettings
   Services/
     GroupManager.cs          活动组的纯逻辑：增删、标题、活动态、快照
     WindowMatcher.cs         重启恢复时的窗口匹配算法（纯逻辑）
-    ConfigStore.cs           JSON 配置原子读写
+    ConfigStore.cs           config.toml 原子读写与旧 JSON 一次性迁移
   Interop/
     NativeMethods.cs         Win32 P/Invoke
     WindowEnumerator.cs      可见顶层窗口枚举与过滤
@@ -70,14 +107,15 @@ src/Groupy/
   UI/
     TabBarWindow.xaml(.cs)   标签条窗口
     WindowPickerWindow.xaml(.cs) 窗口选择对话框
+    SettingsWindow.xaml(.cs) 设置页面
     TabItemViewModel.cs      标签项视图模型
-tests/Groupy.Tests/          控制台测试运行器（配置读写、组逻辑、恢复匹配）
+tests/Groupy.Tests/          控制台测试运行器（设置/TOML 配置、组逻辑、恢复匹配）
 ```
 
 ## 后续路线
 
 - M2：拖动标题栏到另一窗口自动成组、标签拖拽排序/拖出拆分、`Ctrl+Tab` 组内切换、最小化同步
-- M3：设置界面、自动归组/排除规则、多显示器与 DPI 细节打磨、开机自启、安装包
+- M3：自动归组/排除规则、多显示器与 DPI 细节打磨、开机自启、安装包
 
 ## License
 

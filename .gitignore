@@ -13,3 +13,6 @@ TestResults/
 
 # Publish output
 publish/
+
+# Runtime configuration written next to Groupy.exe
+config.toml
